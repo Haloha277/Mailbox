@@ -9,6 +9,10 @@ on:
       - "android/**"
       - "public/**"
 
+concurrency:
+  group: mailbox-android-apk
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -28,6 +32,10 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platforms;android-35
+            build-tools;35.0.0
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
