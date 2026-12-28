@@ -1,0 +1,94 @@
+name: Build MailBox Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/android-apk.yml"
+      - "src/**"
+      - "public/**"
+      - "package.json"
+      - "bun.lock"
+      - "vite.config.ts"
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Bubblewrap and expect
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y expect
+          npm install --global @bubblewrap/cli
+
+      - name: Generate Android Trusted Web Activity project
+        run: |
+          mkdir -p android
+          cat > /tmp/init-mailbox.exp <<'EXPECT'
+          #!/usr/bin/expect -f
+          set timeout 1800
+          spawn bubblewrap init --manifest=https://mailbox-six-plum.vercel.app/manifest.webmanifest --directory=android
+          expect {
+            -re "Domain:" { send "\r"; exp_continue }
+            -re "URL path:" { send "\r"; exp_continue }
+            -re "Application name:" { send "\r"; exp_continue }
+            -re "Short name:" { send "\r"; exp_continue }
+            -re "Application ID:" { send "com.mailbox.client\r"; exp_continue }
+            -re "Starting version code" { send "\r"; exp_continue }
+            -re "Display mode:" { send "\r"; exp_continue }
+            -re "Orientation:" { send "\r"; exp_continue }
+            -re "Status bar color:" { send "\r"; exp_continue }
+            -re "Splash screen color:" { send "\r"; exp_continue }
+            -re "Icon URL:" { send "\r"; exp_continue }
+            -re "Maskable icon URL:" { send "\r"; exp_continue }
+            -re "Monochrome icon URL:" { send "\r"; exp_continue }
+            -re "Include app shortcuts\?" { send "\r"; exp_continue }
+            -re "Include support for Play Billing\?" { send "n\r"; exp_continue }
+            -re "Request geolocation permission\?" { send "n\r"; exp_continue }
+            -re "Key store location:" { send "\r"; exp_continue }
+            -re "Key name:" { send "\r"; exp_continue }
+            -re "Do you want to create one now\?" { send "n\r"; exp_continue }
+            eof
+          }
+          EXPECT
+          chmod +x /tmp/init-mailbox.exp
+          /tmp/init-mailbox.exp
+
+      - name: Build installable debug APK
+        run: |
+          cd android
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK output
+        run: |
+          test -s android/app/build/outputs/apk/debug/app-debug.apk
+          ls -lh android/app/build/outputs/apk/debug/app-debug.apk
+          file android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MailBox-Android-debug-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
